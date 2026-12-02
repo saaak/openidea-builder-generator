@@ -4,7 +4,12 @@
       "type": "string",
       "title": "Builder style",
       "description": "custom: the options below. intellij: the classic IntelliJ Builder plugin shape — factory inside the builder (aUser()/anOrder()), setXxx methods, build variable 'data'. fluent: withXxx methods and a builder() factory on the class. template: your own template text below.",
-      "enum": ["custom", "intellij", "fluent", "template"],
+      "enum": [
+        "custom",
+        "intellij",
+        "fluent",
+        "template"
+      ],
       "default": "custom"
     },
     "builderClassName": {
@@ -17,7 +22,11 @@
       "type": "string",
       "title": "Fluent method prefix (custom style)",
       "description": "Prefix of the builder's setter-like methods: none (name(...)), with (withName(...)) or set (setName(...)).",
-      "enum": ["", "with", "set"],
+      "enum": [
+        "",
+        "with",
+        "set"
+      ],
       "default": ""
     },
     "generateFactoryMethod": {
@@ -30,7 +39,11 @@
       "type": "string",
       "title": "Factory method location (custom style)",
       "description": "class: public static Builder builder() on the class itself. builder: inside the Builder class, like the IntelliJ style. none: no factory.",
-      "enum": ["class", "builder", "none"],
+      "enum": [
+        "class",
+        "builder",
+        "none"
+      ],
       "default": "class"
     },
     "factoryMethodName": {
@@ -65,7 +78,7 @@
     "template": {
       "type": "string",
       "title": "Builder template (template style)",
-      "description": "The builder shape, written at column 0. Placeholders: {{Class}} {{class}} {{Builder}} {{var}} {{typeParams}} {{diamond}} {{factoryName}} {{buildName}}; {{#fields}}…{{/fields}} repeats per field with {{name}} {{Name}} {{type}} {{method}} {{setter}}; {{buildBody}} splices the build() statements; {{factory}} splices the factory method.",
+      "description": "The builder shape, written at column 0. Placeholders: {{Class}} {{class}} {{Builder}} {{var}} {{typeParams}} {{typeArgs}} {{diamond}} {{factoryName}} {{buildName}}; {{#fields}}…{{/fields}} repeats per field with {{name}} {{Name}} {{type}} {{method}} {{setter}}; {{buildBody}} splices the build() statements; {{factory}} splices the factory method.",
       "multiline": true,
       "default": ""
     }

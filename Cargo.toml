@@ -1,6 +1,6 @@
 [package]
 name = "openidea-builder-generator"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2024"
 publish = false
 description = "Generate the Builder pattern for Java classes and records in OpenIDEA"

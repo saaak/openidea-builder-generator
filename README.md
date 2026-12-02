@@ -83,7 +83,7 @@ public static final class Builder {
 
 `template` 风格下，在设置的 **Builder template** 里写模板（从第 0 列写起，插入时自动缩进到类内）：
 
-- 标量：`{{Class}}` `{{class}}` `{{Builder}}` `{{var}}` `{{typeParams}}` `{{diamond}}` `{{factoryName}}` `{{buildName}}`
+- 标量：`{{Class}}` `{{class}}` `{{Builder}}` `{{var}}` `{{typeParams}}`（声明形式，含边界）`{{typeArgs}}`（引用形式，仅参数名）`{{diamond}}` `{{factoryName}}` `{{buildName}}`
 - 字段循环：`{{#fields}} … {{/fields}}`（标签独占一行），内部可用 `{{name}}` `{{Name}}` `{{type}}` `{{method}}`（按前缀生成的链式方法名）`{{setter}}`（已有 setter 名，没有则空）
 - 块：`{{buildBody}}` 嵌入 build() 的语句（构造器/setter 策略仍由插件保证正确）；`{{factory}}` 嵌入工厂方法块
 - 未知占位符会报错，不会把 `{{…}}` 漏进生成代码
@@ -149,7 +149,7 @@ A signed package is refused by *Install from Disk* (`unknown publisher`): the ID
 
 **A. 未签名包（最简单）/ unsigned package (simplest)**
 
-`saaak.builder-generator-0.2.1-unsigned.oiplugin`（`openidea-plugin pack .` 不带 `--key` 生成）→ Settings › Plugins › **Install from Disk**，接受「未签名」警告即可。
+`saaak.builder-generator-0.2.2-unsigned.oiplugin`（`openidea-plugin pack .` 不带 `--key` 生成）→ Settings › Plugins › **Install from Disk**，接受「未签名」警告即可。
 Install the unsigned package from disk and accept the unsigned warning.
 
 **B. 自托管市场（保留签名验证）/ self-hosted market (keeps signature verification)**

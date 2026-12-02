@@ -9,7 +9,7 @@
 //! a no-args constructor plus setters/direct field assignment, or an all-args
 //! constructor whose parameter types match the fields.
 
-use crate::java::{ClassInfo, Field, Kind, Source, capitalize, decapitalize, normalize_type};
+use crate::java::{ClassInfo, Field, Kind, Source, capitalize, decapitalize, normalize_type, type_param_args};
 
 #[derive(Clone, Debug)]
 pub struct Options {
@@ -184,9 +184,22 @@ fn plan(class: &ClassInfo, opts: &Options, standalone: bool) -> Result<Plan, Str
         return Ok(Plan::Args(fields.iter().map(|f| f.name.clone()).collect()));
     }
     let no_args = class.constructors.is_empty() || class.constructors.iter().any(Vec::is_empty);
-    let all_args = class.constructors.iter().find(|params| {
-        params.len() == fields.len()
-            && params.iter().zip(fields).all(|(p, f)| normalize_type(&p.ty) == normalize_type(&f.ty))
+    // An all-args constructor must map to the fields by NAME and type, and
+    // the arguments are emitted in the constructor's parameter order — a
+    // positional type match alone would silently swap same-typed fields.
+    let all_args: Option<Vec<String>> = class.constructors.iter().find_map(|params| {
+        if params.len() != fields.len() {
+            return None;
+        }
+        let mut args = Vec::with_capacity(params.len());
+        for p in params {
+            let f = fields.iter().find(|f| f.name == p.name && normalize_type(&f.ty) == normalize_type(&p.ty))?;
+            if args.contains(&f.name) {
+                return None; // ambiguous mapping
+            }
+            args.push(f.name.clone());
+        }
+        Some(args)
     });
     let var = variable_name(class, fields, opts)?;
     if no_args {
@@ -205,8 +218,8 @@ fn plan(class: &ClassInfo, opts: &Options, standalone: bool) -> Result<Plan, Str
         if missing.is_empty() {
             return Ok(Plan::Assign { var, lines });
         }
-        if all_args.is_some() {
-            return Ok(Plan::Args(fields.iter().map(|f| f.name.clone()).collect()));
+        if let Some(args) = all_args {
+            return Ok(Plan::Args(args));
         }
         let list = missing.join(", ");
         return Err(if standalone {
@@ -219,11 +232,11 @@ fn plan(class: &ClassInfo, opts: &Options, standalone: bool) -> Result<Plan, Str
             )
         });
     }
-    if all_args.is_some() {
-        return Ok(Plan::Args(fields.iter().map(|f| f.name.clone()).collect()));
+    if let Some(args) = all_args {
+        return Ok(Plan::Args(args));
     }
     Err(format!(
-        "class '{}' has neither a no-args constructor nor an all-args constructor matching its fields; add one first.",
+        "class '{}' has neither a no-args constructor nor an all-args constructor whose parameters match the fields by name and type; add one first.",
         class.name
     ))
 }
@@ -303,10 +316,13 @@ pub fn inner(src: &Source, class: &ClassInfo, opts: &Options) -> Result<Inner, S
     let factory_in_builder = opts.generate_factory && opts.factory_location == "builder";
     let methods = check_method_names(class, opts, factory_in_builder.then_some(factory_name.as_str()))?;
     let plan = plan(class, opts, false)?;
-    let tp = &class.type_params;
-    let builder_ref = format!("{}{tp}", opts.builder_class_name);
-    let outer_ref = format!("{}{tp}", class.name);
-    let diamond = if tp.is_empty() { "" } else { "<>" };
+    // Declarations keep bounds (`<T extends Number>`); type references use
+    // the parameter names only (`<T>`).
+    let tp_decl = &class.type_params;
+    let tp_args = type_param_args(tp_decl);
+    let builder_ref = format!("{}{tp_args}", opts.builder_class_name);
+    let outer_ref = format!("{}{tp_args}", class.name);
+    let diamond = if tp_decl.is_empty() { "" } else { "<>" };
 
     let class_indent = line_indent(&src.text, src.byte_of(class.decl_start)).to_owned();
     let unit = indent_unit(src, class, &class_indent);
@@ -327,12 +343,12 @@ pub fn inner(src: &Source, class: &ClassInfo, opts: &Options) -> Result<Inner, S
     } else {
         let mut lines: Vec<String> = Vec::new();
         if factory_on_class {
-            for l in factory_lines(&opts.builder_class_name, &builder_ref, tp, diamond, &factory_name, &unit) {
+            for l in factory_lines(&opts.builder_class_name, &builder_ref, tp_decl, diamond, &factory_name, &unit) {
                 lines.push(format!("{i1}{l}"));
             }
             lines.push(String::new());
         }
-        lines.push(format!("{i1}public static final class {}{tp} {{", opts.builder_class_name));
+        lines.push(format!("{i1}public static final class {}{tp_decl} {{", opts.builder_class_name));
         for f in fields {
             lines.push(format!("{i2}private {} {};", f.ty, f.name));
         }
@@ -343,7 +359,7 @@ pub fn inner(src: &Source, class: &ClassInfo, opts: &Options) -> Result<Inner, S
             lines.push(String::new());
         }
         if factory_in_builder {
-            for l in factory_lines(&opts.builder_class_name, &builder_ref, tp, diamond, &factory_name, &unit) {
+            for l in factory_lines(&opts.builder_class_name, &builder_ref, tp_decl, diamond, &factory_name, &unit) {
                 lines.push(format!("{i2}{l}"));
             }
             lines.push(String::new());
@@ -417,10 +433,11 @@ fn template_vars(
     unit: &str,
     builder_name: &str,
 ) -> crate::template::Vars {
-    let tp = &class.type_params;
-    let diamond = if tp.is_empty() { "" } else { "<>" };
-    let outer_ref = format!("{}{tp}", class.name);
-    let builder_ref = format!("{builder_name}{tp}");
+    let tp_decl = &class.type_params;
+    let tp_args = type_param_args(tp_decl);
+    let diamond = if tp_decl.is_empty() { "" } else { "<>" };
+    let outer_ref = format!("{}{tp_args}", class.name);
+    let builder_ref = format!("{builder_name}{tp_args}");
     let var = match plan {
         Plan::Assign { var, .. } => var.clone(),
         Plan::Args(_) => variable_name(class, class.builder_fields(), opts).unwrap_or_else(|_| "instance".into()),
@@ -437,7 +454,7 @@ fn template_vars(
         })
         .collect();
     let factory = if opts.generate_factory && opts.factory_location != "none" {
-        factory_lines(builder_name, &builder_ref, tp, diamond, factory_name, unit)
+        factory_lines(builder_name, &builder_ref, tp_decl, diamond, factory_name, unit)
     } else {
         Vec::new()
     };
@@ -446,7 +463,8 @@ fn template_vars(
         class_decap: decapitalize(&class.name),
         builder: builder_name.to_owned(),
         var,
-        type_params: tp.clone(),
+        type_params: tp_decl.clone(),
+        type_args: tp_args.clone(),
         diamond: diamond.to_owned(),
         factory_name: factory_name.to_owned(),
         build_name: opts.build_name.clone(),
@@ -474,10 +492,11 @@ pub fn standalone(src: &Source, class: &ClassInfo, opts: &Options) -> Result<Sta
     let factory_name = expand_pattern(&opts.factory_name, &class.name);
     let methods = check_method_names(class, opts, Some(&factory_name))?;
     let plan = plan(class, opts, true)?;
-    let tp = &class.type_params;
-    let builder_ref = format!("{builder_name}{tp}");
-    let outer_ref = format!("{}{tp}", class.name);
-    let diamond = if tp.is_empty() { "" } else { "<>" };
+    let tp_decl = &class.type_params;
+    let tp_args = type_param_args(tp_decl);
+    let builder_ref = format!("{builder_name}{tp_args}");
+    let outer_ref = format!("{}{tp_args}", class.name);
+    let diamond = if tp_decl.is_empty() { "" } else { "<>" };
     let unit = global_indent_unit(&src.text);
     let i1 = unit.clone();
     let i2 = format!("{unit}{unit}");
@@ -498,7 +517,7 @@ pub fn standalone(src: &Source, class: &ClassInfo, opts: &Options) -> Result<Sta
         let rendered = crate::template::render(&opts.template, &vars)?;
         lines.extend(rendered.lines().map(str::to_owned));
     } else {
-        lines.push(format!("public final class {builder_name}{tp} {{"));
+        lines.push(format!("public final class {builder_name}{tp_decl} {{"));
         for f in fields {
             lines.push(format!("{i1}private {} {};", f.ty, f.name));
         }
@@ -509,7 +528,7 @@ pub fn standalone(src: &Source, class: &ClassInfo, opts: &Options) -> Result<Sta
             lines.push(String::new());
         }
         // The factory is the standalone builder's entry point: always there.
-        for l in factory_lines(&builder_name, &builder_ref, tp, diamond, &factory_name, &unit) {
+        for l in factory_lines(&builder_name, &builder_ref, tp_decl, diamond, &factory_name, &unit) {
             lines.push(format!("{i1}{l}"));
         }
         for (m, ty, name) in &methods {
@@ -666,6 +685,61 @@ mod tests {
         assert!(built.code.contains("public Builder<T> value(T value)"));
         assert!(built.code.contains("public Box<T> build()"));
         assert!(built.code.contains("Box<T> box = new Box<>();"));
+    }
+
+    #[test]
+    fn bounded_generic_keeps_bounds_only_in_declarations() {
+        let text = "class Box<T extends Number> {\n    private T value;\n}\n";
+        let src = Source::parse(text);
+        let built = inner(&src, &src.classes[0], &opts()).unwrap();
+        assert!(built.code.contains("public static <T extends Number> Builder<T> builder()"));
+        assert!(built.code.contains("public static final class Builder<T extends Number> {"));
+        assert!(built.code.contains("public Builder<T> value(T value)"));
+        assert!(built.code.contains("public Box<T> build()"));
+        assert!(built.code.contains("Box<T> box = new Box<>();"));
+        assert!(!built.code.contains("Box<T extends"), "bounds must not appear in type references");
+        assert!(!built.code.contains("Builder<T extends Number> value"));
+    }
+
+    #[test]
+    fn bounded_generic_standalone() {
+        let text = "class Box<T extends Number> {\n    private T value;\n    public Box(T value) { this.value = value; }\n}\n";
+        let src = Source::parse(text);
+        let st = standalone(&src, &src.classes[0], &opts()).unwrap();
+        assert!(st.text.contains("public final class BoxBuilder<T extends Number> {"));
+        assert!(st.text.contains("public static <T extends Number> BoxBuilder<T> builder()"));
+        assert!(st.text.contains("public BoxBuilder<T> value(T value)"));
+        assert!(st.text.contains("public Box<T> build()"));
+        assert!(st.text.contains("return new Box<>(value);"));
+        assert!(!st.text.contains("Box<T extends"));
+    }
+
+    #[test]
+    fn constructor_arguments_follow_parameter_names() {
+        // Same-typed fields in a different order than the constructor's
+        // parameters: arguments must follow the parameter-to-field mapping.
+        let text = "class Person {\n    private final String first;\n    private final String last;\n    public Person(String last, String first) { this.first = first; this.last = last; }\n}\n";
+        let src = Source::parse(text);
+        let built = inner(&src, &src.classes[0], &opts()).unwrap();
+        assert!(built.code.contains("return new Person(last, first);"));
+    }
+
+    #[test]
+    fn reordered_mixed_type_constructor() {
+        let text = "class User {\n    private final String name;\n    private final int age;\n    public User(int age, String name) { this.name = name; this.age = age; }\n}\n";
+        let src = Source::parse(text);
+        let built = inner(&src, &src.classes[0], &opts()).unwrap();
+        assert!(built.code.contains("return new User(age, name);"));
+    }
+
+    #[test]
+    fn unmappable_constructor_is_rejected() {
+        // Types match positionally but parameter names map to no field:
+        // refuse instead of silently swapping values.
+        let text = "class Person {\n    private final String first;\n    private final String last;\n    public Person(String a, String b) { first = a; last = b; }\n}\n";
+        let src = Source::parse(text);
+        let err = inner(&src, &src.classes[0], &opts()).unwrap_err();
+        assert!(err.contains("by name and type"), "{err}");
     }
 
     #[test]
@@ -898,7 +972,7 @@ mod tests {
         let src = Source::parse("record Pair<A, B>(A first, B second) {}\n");
         let o = Options {
             style: "template".into(),
-            template: "public static final class {{Builder}}{{typeParams}} {\n{{#fields}}\n    private {{type}} {{name}};\n{{/fields}}\n\n    public {{Class}}{{typeParams}} {{buildName}}() {\n        {{buildBody}}\n    }\n}\n".into(),
+            template: "public static final class {{Builder}}{{typeParams}} {\n{{#fields}}\n    private {{type}} {{name}};\n{{/fields}}\n\n    public {{Class}}{{typeArgs}} {{buildName}}() {\n        {{buildBody}}\n    }\n}\n".into(),
             ..opts()
         };
         let built = inner(&src, &src.classes[0], &o).unwrap();

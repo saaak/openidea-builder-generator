@@ -16,7 +16,7 @@
     {
       "id": "saaak.builder-generator",
       "name": "Builder Generator",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "description": "Generate the Builder pattern for Java classes and records: an inner static Builder with fluent methods and a build() that uses your constructors or setters, a standalone builder class in a new file, or the code on the clipboard. Styles: the classic IntelliJ shape (aXxx() factory, setXxx methods), fluent, fully custom options or your own template. Also an Alt+Enter code action. No language server needed.",
       "descriptionLocales": {
         "zh-CN": "为 Java 类和 record 生成 Builder 模式：内部静态 Builder（链式方法 + 使用已有构造器或 setter 的 build()）、写入新文件的独立 Builder 类，或复制到剪贴板。风格：经典 IntelliJ 样式（aXxx() 工厂、setXxx 方法）、fluent、完全自定义选项或自定义模板。也以 Alt+Enter 代码操作提供。无需语言服务器。"
@@ -25,8 +25,8 @@
         "saaak"
       ],
       "publisher": "saaak",
-      "download": "saaak.builder-generator-0.2.1.oiplugin",
-      "digest": "2e488af8a37c24ff8928551c32d591e442ce4937e7498c5be4c978d492f79a52",
+      "download": "saaak.builder-generator-0.2.2.oiplugin",
+      "digest": "8f4e3bb99c3012451d8936052d0a78f11f81fb6244f2dfd07455781bae8b6e3f",
       "capabilities": [
         "editor.read",
         "editor.write",
@@ -40,9 +40,9 @@
       ],
       "icon": null,
       "homepage": null,
-      "notes": "0.2.1 — an existing builder is no longer an error: the command asks whether to regenerate and replaces it in place as one undoable edit; the code action becomes Regenerate Builder; copying works regardless.\n0.2.0 — builder styles (IntelliJ preset, fluent, custom knobs) and custom templates.\n0.1.1 — fix: greyed-out context-menu entries.\n0.1.0 — first release.",
+      "notes": "0.2.2 — review fixes: bounded generics keep bounds only in declarations (type references use parameter names, also in templates via {{typeArgs}} and standalone output); all-args constructor arguments follow the parameter-to-field name mapping, and unmappable constructors are rejected instead of silently swapping same-typed fields.\n0.2.1 — regenerate an existing builder with confirmation.\n0.2.0 — builder styles and custom templates.\n0.1.x — first releases.",
       "notesLocales": {
-        "zh-CN": "0.2.1 — 已有 Builder 不再报错：命令会询问是否重新生成，确认后原位替换（一次可撤销编辑）；代码操作变为 Regenerate Builder；复制命令不受影响。\n0.2.0 — Builder 风格（IntelliJ 预设、fluent、自定义选项）与自定义模板。\n0.1.1 — 修复右键菜单置灰。\n0.1.0 — 首个版本。"
+        "zh-CN": "0.2.2 — 审查修复：带边界泛型只在声明处保留边界（类型引用只用参数名，模板新增 {{typeArgs}}，独立文件同样修复）；全参构造器按参数名→字段映射传参，无法映射的构造器直接拒绝，不再静默交换同类型字段。\n0.2.1 — 已有 Builder 时询问并原位重新生成。\n0.2.0 — Builder 风格与自定义模板。\n0.1.x — 早期版本。"
       },
       "downloads": null,
       "featured": false,

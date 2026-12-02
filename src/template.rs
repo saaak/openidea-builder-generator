@@ -3,7 +3,9 @@
 //! Syntax (mustache-like, deliberately small):
 //!
 //! - `{{Class}}` `{{class}}` `{{Builder}}` `{{var}}` `{{typeParams}}`
-//!   `{{diamond}}` `{{factoryName}}` `{{buildName}}` — scalar values.
+//!   `{{typeArgs}}` `{{diamond}}` `{{factoryName}}` `{{buildName}}` — scalar
+//!   values. `{{typeParams}}` is the declaration form with bounds
+//!   (`<T extends Number>`); `{{typeArgs}}` is the reference form (`<T>`).
 //! - `{{#fields}} … {{/fields}}` — the lines between repeat per field, with
 //!   `{{name}}` `{{Name}}` `{{type}}` `{{method}}` `{{setter}}` available.
 //!   The tags must sit on their own lines.
@@ -29,7 +31,10 @@ pub struct Vars {
     pub class_decap: String,
     pub builder: String,
     pub var: String,
+    /// Declaration form, with bounds: `<T extends Number>`.
     pub type_params: String,
+    /// Type-argument form, names only: `<T>`.
+    pub type_args: String,
     pub diamond: String,
     pub factory_name: String,
     pub build_name: String,
@@ -108,6 +113,7 @@ fn substitute(line: &str, v: &Vars, field: Option<&FieldVars>) -> Result<String,
         ("{{Builder}}", v.builder.as_str()),
         ("{{var}}", v.var.as_str()),
         ("{{typeParams}}", v.type_params.as_str()),
+        ("{{typeArgs}}", v.type_args.as_str()),
         ("{{diamond}}", v.diamond.as_str()),
         ("{{factoryName}}", v.factory_name.as_str()),
         ("{{buildName}}", v.build_name.as_str()),
@@ -127,7 +133,7 @@ fn substitute(line: &str, v: &Vars, field: Option<&FieldVars>) -> Result<String,
     }
     if let Some(at) = s.find("{{") {
         let end = s[at..].find("}}").map(|e| at + e + 2).unwrap_or(s.len());
-        return Err(format!("unknown placeholder {} (available: Class, class, Builder, var, typeParams, diamond, factoryName, buildName, buildBody, factory; inside {{{{#fields}}}}: name, Name, type, method, setter)", &s[at..end]));
+        return Err(format!("unknown placeholder {} (available: Class, class, Builder, var, typeParams, typeArgs, diamond, factoryName, buildName, buildBody, factory; inside {{{{#fields}}}}: name, Name, type, method, setter)", &s[at..end]));
     }
     Ok(s)
 }
@@ -143,6 +149,7 @@ mod tests {
             builder: "Builder".into(),
             var: "data".into(),
             type_params: String::new(),
+            type_args: String::new(),
             diamond: String::new(),
             factory_name: "aUser".into(),
             build_name: "build".into(),
@@ -201,5 +208,14 @@ mod tests {
         assert!(render("{{name}}", &vars()).is_err());
         let out = render("{{#fields}}\n{{name}}={{setter}}\n{{/fields}}", &vars()).unwrap();
         assert_eq!(out, "name=setName\nage=");
+    }
+
+    #[test]
+    fn type_params_declaration_vs_type_args_reference() {
+        let mut v = vars();
+        v.type_params = "<T extends Number>".into();
+        v.type_args = "<T>".into();
+        let out = render("class {{Builder}}{{typeParams}} { {{Class}}{{typeArgs}} x; }", &v).unwrap();
+        assert_eq!(out, "class Builder<T extends Number> { User<T> x; }");
     }
 }

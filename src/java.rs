@@ -104,6 +104,75 @@ pub fn normalize_type(ty: &str) -> String {
     ty.chars().filter(|c| !c.is_whitespace()).collect()
 }
 
+/// The type-argument form of a type-parameter declaration: `<T extends
+/// Number, U extends Comparable<U>>` → `<T, U>`. Declarations keep bounds;
+/// type references (return types, variable types) must use names only.
+pub fn type_param_args(decl: &str) -> String {
+    let Some(inner) = decl.strip_prefix('<').and_then(|s| s.strip_suffix('>')) else {
+        return String::new();
+    };
+    let chars: Vec<char> = inner.chars().collect();
+    let mut names = Vec::new();
+    let mut depth = 0usize;
+    let mut start = 0;
+    let mut i = 0;
+    let mut flush = |s: usize, e: usize, names: &mut Vec<String>| {
+        let mut j = s;
+        // Skip annotations on the parameter.
+        loop {
+            while j < e && chars[j].is_whitespace() {
+                j += 1;
+            }
+            if j < e && chars[j] == '@' {
+                j += 1;
+                while j < e && (chars[j].is_alphanumeric() || chars[j] == '_' || chars[j] == '.') {
+                    j += 1;
+                }
+                let mut k = j;
+                while k < e && chars[k].is_whitespace() {
+                    k += 1;
+                }
+                if k < e && chars[k] == '(' {
+                    let mut d = 1;
+                    k += 1;
+                    while k < e && d > 0 {
+                        match chars[k] {
+                            '(' => d += 1,
+                            ')' => d -= 1,
+                            _ => {}
+                        }
+                        k += 1;
+                    }
+                    j = k;
+                }
+                continue;
+            }
+            break;
+        }
+        let mut k = j;
+        while k < e && (chars[k].is_alphanumeric() || chars[k] == '_' || chars[k] == '$') {
+            k += 1;
+        }
+        if k > j {
+            names.push(chars[j..k].iter().collect());
+        }
+    };
+    while i < chars.len() {
+        match chars[i] {
+            '<' | '(' | '[' => depth += 1,
+            '>' | ')' | ']' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                flush(start, i, &mut names);
+                start = i + 1;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    flush(start, chars.len(), &mut names);
+    if names.is_empty() { String::new() } else { format!("<{}>", names.join(", ")) }
+}
+
 pub struct Source {
     pub text: String,
     masked: Vec<char>,
@@ -968,6 +1037,16 @@ mod tests {
         assert_eq!(decapitalize("uRL"), "uRL");
         assert_eq!(capitalize("name"), "Name");
         assert_eq!(normalize_type("Map<String, Integer>"), "Map<String,Integer>");
+    }
+
+    #[test]
+    fn type_param_args_strips_bounds() {
+        assert_eq!(type_param_args(""), "");
+        assert_eq!(type_param_args("<T>"), "<T>");
+        assert_eq!(type_param_args("<T extends Number>"), "<T>");
+        assert_eq!(type_param_args("<A extends Comparable<A>, B>"), "<A, B>");
+        assert_eq!(type_param_args("<T extends java.util.Map<String, List<Integer>> & Serializable>"), "<T>");
+        assert_eq!(type_param_args("<@Anno T, U extends X>"), "<T, U>");
     }
 
     #[test]
