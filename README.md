@@ -70,7 +70,7 @@ A signed package is refused by *Install from Disk* (`unknown publisher`): the ID
 
 **A. 未签名包（最简单）/ unsigned package (simplest)**
 
-`saaak.builder-generator-0.1.0-unsigned.oiplugin`（`openidea-plugin pack .` 不带 `--key` 生成）→ Settings › Plugins › **Install from Disk**，接受「未签名」警告即可。
+`saaak.builder-generator-0.1.1-unsigned.oiplugin`（`openidea-plugin pack .` 不带 `--key` 生成）→ Settings › Plugins › **Install from Disk**，接受「未签名」警告即可。
 Install the unsigned package from disk and accept the unsigned warning.
 
 **B. 自托管市场（保留签名验证）/ self-hosted market (keeps signature verification)**
