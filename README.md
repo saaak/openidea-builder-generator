@@ -1,0 +1,95 @@
+# Builder Generator for OpenIDEA
+
+为 Java 类和 record 生成 Builder 模式代码的 [OpenIDEA](https://github.com/l0ng-ai/openidea) 插件。
+An [OpenIDEA](https://github.com/l0ng-ai/openidea) plugin that generates the Builder pattern for Java classes and records — no language server needed.
+
+> 插件 id：`saaak.builder-generator`（发布前请把 publisher 前缀改成你自己的，见下文「发布」）。
+> Plugin id: `saaak.builder-generator` (change the publisher prefix to your own before publishing; see *Publishing*).
+
+## 功能 / Features
+
+把光标放在类里（嵌套类也可以，取光标所在的最内层类），然后：
+
+| 命令 | 作用 |
+| --- | --- |
+| **Builder Generator: Generate Inner Builder**（`Ctrl+Alt+B` / `⌘⌥B`） | 在类的右花括号前插入 `public static final class Builder`：链式赋值方法、`build()`、可选的静态工厂 `builder()`。一次可撤销的编辑。 |
+| **Builder Generator: Generate Standalone Builder File** | 在同目录生成独立的 `UserBuilder.java`（同包、复制 import），覆盖已有文件前会询问。需要可选的 `project.write` 权限。 |
+| **Builder Generator: Copy Builder Code** | 只把内部 Builder 代码复制到剪贴板，不动编辑器。需要可选的 `clipboard` 权限。 |
+
+也在编辑器右键菜单 **Builder Generator** 子菜单、Find Action（`⌘⇧A` / `Ctrl+Shift+A`）里，
+并作为 **Alt+Enter 代码操作**（“Generate Builder for 'User'”）出现。
+
+Put the caret inside a class (the innermost class at the cursor wins, nested classes included), then run one of the commands above. They live in the editor context menu under **Builder Generator**, in Find Action, and as an **Alt+Enter code action**.
+
+### build() 的构造策略 / How build() creates the instance
+
+按优先级 / in order of preference:
+
+1. **record** → 规范构造器 `return new Point(x, y);` / the canonical constructor.
+2. **无参构造器**（显式声明或隐式默认）→ `new User()` 后逐字段赋值：有 `setXxx` 就用 setter（可在设置里关闭），否则直接字段赋值（内部 Builder 可以访问私有字段）。/ a no-args constructor, then per field: an existing setter (configurable), else direct field assignment (a nested builder may access private fields).
+3. **全参构造器**（参数类型与字段一一对应）→ `return new User(name, age);`。/ an all-args constructor whose parameter types match the fields.
+
+`final` 字段没有 setter 时必须有全参构造器；独立 Builder 不能访问私有字段，所以每个字段都要有 setter，或者类有全参构造器。都不满足时会给出明确的错误提示，而不是生成编译不过的代码。
+Final fields without setters need an all-args constructor. A standalone builder cannot touch private fields, so it needs setters for every field or an all-args constructor. When neither works you get a clear error instead of code that does not compile.
+
+### 支持 / Supported
+
+- 类与 record；泛型类（`Box<T>` → `Builder<T>`）；嵌套类（内部模式）。/ Classes and records; generic classes; nested classes (inner mode).
+- 字段解析忽略注释、字符串、文本块；识别泛型/数组类型、多声明符（`int a, b[]`）、注解、`static` 排除。/ Comment/string/text-block aware field parsing; generics, arrays, multiple declarators, annotations; static fields excluded.
+- 已有同名 Builder 内部类时拒绝重复生成；已有同名工厂方法时跳过工厂。/ Refuses to duplicate an existing builder class; skips the factory when a method with that name exists.
+- 跟随文件缩进（空格或 Tab）。/ Keeps the file's indentation (spaces or tabs).
+
+### 设置 / Settings
+
+Settings › Plugins › Builder Generator：Builder 类名、方法前缀（无 / `with` / `set`）、是否生成静态工厂、工厂方法名、build 方法名、私有构造器、build() 是否优先用 setter。
+Builder class name, method prefix (none / `with` / `set`), factory generation and name, build method name, private constructor, setter preference.
+
+### 局限 / Limitations
+
+- 文本级解析，不做跨文件解析：不包含父类字段；不处理 Lombok 注解展开。/ Text-level parsing: no superclass fields, no Lombok expansion.
+- 独立模式不支持嵌套类（访问不到）。/ Standalone mode rejects nested classes.
+- 枚举与接口不支持。/ Enums and interfaces are not supported.
+
+## 权限 / Permissions
+
+| 能力 | 必需? | 用途 / Why |
+| --- | --- | --- |
+| `editor.read` | 必需 / required | 读取当前 Java 文件与光标位置。/ Read the focused Java file and caret. |
+| `editor.write` | 必需 / required | 插入生成的 Builder（一次可撤销编辑）。/ Insert the builder as one undoable edit. |
+| `project.read` | 可选 / optional | 独立模式：检查目标文件是否已存在、生成后打开它。/ Standalone mode: check for an existing file, open the result. |
+| `project.write` | 可选 / optional | 独立模式：写入 `UserBuilder.java`。拒绝后其余功能照常。/ Standalone mode: write the new file. Everything else works without it. |
+| `clipboard` | 可选 / optional | 「复制 Builder 代码」命令。/ The copy command only. |
+
+不联网、不运行外部进程。/ No network, no processes.
+
+## 构建 / Build
+
+需要 Rust（rustup）与 `wasm32-wasip2` 目标。/ Requires Rust via rustup and the `wasm32-wasip2` target.
+
+```sh
+rustup target add wasm32-wasip2
+cargo test                      # 38 unit tests against the SDK mock host
+cargo build --release --target wasm32-wasip2
+mkdir -p dist && cp target/wasm32-wasip2/release/openidea_builder_generator.wasm dist/plugin.wasm
+```
+
+用官方工具校验并链接进 IDE 开发：/ Validate and link into the IDE for development:
+
+```sh
+cargo install --locked --git https://github.com/l0ng-ai/openidea --tag v0.1.56 ide-host --bin openidea-plugin
+openidea-plugin check           # validates manifest + component exactly as installing would
+openidea-plugin link            # Settings › Plugins › Linked for development → Allow
+```
+
+改动代码后 `openidea-plugin build`（等价于上面的 build+copy+check），再在 Settings › Plugins 里 **Reload from disk**。
+After changes run `openidea-plugin build`, then **Reload from disk** in Settings › Plugins.
+
+## 发布 / Publishing
+
+1. 把 `plugin.toml` 的 id 前缀改成你的 publisher（如 `alice.builder-generator`），并同步改 `Cargo.toml` 无需变化。/ Change the id prefix in `plugin.toml` to your publisher.
+2. `openidea-plugin keygen alice.key`，`openidea-plugin pack . --key alice.key --publisher alice`。
+3. 把 `.oiplugin` 附到你仓库的 release，向 [l0ng-ai/openidea-plugins](https://github.com/l0ng-ai/openidea-plugins) 提 PR：`publishers/<id>.toml` + `plugins/<id>.builder-generator.toml`（含 SHA-256，`suggest = ["pom.xml", "build.gradle", "build.gradle.kts"]`）。
+
+## 许可 / License
+
+Apache-2.0. 基于 OpenIDEA Rust SDK（Apache-2.0）。/ Built on the OpenIDEA Rust SDK (Apache-2.0).

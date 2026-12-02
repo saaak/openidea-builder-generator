@@ -1,0 +1,45 @@
+{
+  "properties": {
+    "builderClassName": {
+      "type": "string",
+      "title": "Builder class name",
+      "description": "Inner builder: the static nested class name (default Builder). Standalone: the suffix appended to the class name, e.g. UserBuilder.",
+      "default": "Builder"
+    },
+    "methodPrefix": {
+      "type": "string",
+      "title": "Fluent method prefix",
+      "description": "Prefix of the builder's setter-like methods: none (name(...)), with (withName(...)) or set (setName(...)).",
+      "enum": ["", "with", "set"],
+      "default": ""
+    },
+    "generateFactoryMethod": {
+      "type": "boolean",
+      "title": "Generate a static factory method on the class",
+      "description": "Adds public static Builder builder() to the class (inner mode). Skipped when a method with that name already exists.",
+      "default": true
+    },
+    "factoryMethodName": {
+      "type": "string",
+      "title": "Factory method name",
+      "default": "builder"
+    },
+    "buildMethodName": {
+      "type": "string",
+      "title": "Build method name",
+      "default": "build"
+    },
+    "privateConstructor": {
+      "type": "boolean",
+      "title": "Private builder constructor",
+      "description": "Force creation through the factory method.",
+      "default": true
+    },
+    "useSetters": {
+      "type": "boolean",
+      "title": "Use existing setters in build()",
+      "description": "When the class has setXxx methods, build() calls them instead of assigning fields directly. A standalone builder always needs setters or an all-args constructor.",
+      "default": true
+    }
+  }
+}

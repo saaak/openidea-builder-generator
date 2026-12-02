@@ -1,0 +1,20 @@
+{
+  "Builder Generator": "Builder 生成器",
+  "Generate the Builder pattern for Java classes and records: an inner static Builder with fluent methods and a build() that uses your constructors or setters, a standalone builder class in a new file, or the code on the clipboard. Also offered as an Alt+Enter code action. No language server needed.": "为 Java 类和 record 生成 Builder 模式：内部静态 Builder（链式方法 + 使用已有构造器或 setter 的 build()）、写入新文件的独立 Builder 类，或复制到剪贴板。也以 Alt+Enter 代码操作提供。无需语言服务器。",
+  "0.1.0 — first release: inner builder, standalone builder file, clipboard copy, code action; classes and records; generics, setters and all-args constructors; configurable names and prefixes.": "0.1.0 — 首个版本：内部 Builder、独立 Builder 文件、剪贴板复制、代码操作；支持类与 record；泛型、setter 与全参构造器；类名与方法前缀可配置。",
+  "Builder Generator: Generate Inner Builder": "Builder 生成器：生成内部 Builder",
+  "Builder Generator: Generate Standalone Builder File": "Builder 生成器：生成独立 Builder 文件",
+  "Builder Generator: Copy Builder Code": "Builder 生成器：复制 Builder 代码",
+  "Builder class name": "Builder 类名",
+  "Inner builder: the static nested class name (default Builder). Standalone: the suffix appended to the class name, e.g. UserBuilder.": "内部模式：静态嵌套类名（默认 Builder）。独立模式：追加到类名后的后缀，如 UserBuilder。",
+  "Fluent method prefix": "链式方法前缀",
+  "Prefix of the builder's setter-like methods: none (name(...)), with (withName(...)) or set (setName(...)).": "Builder 赋值方法的前缀：无（name(...)）、with（withName(...)）或 set（setName(...)）。",
+  "Generate a static factory method on the class": "在类上生成静态工厂方法",
+  "Adds public static Builder builder() to the class (inner mode). Skipped when a method with that name already exists.": "向类中添加 public static Builder builder()（内部模式）。已存在同名方法时跳过。",
+  "Factory method name": "工厂方法名",
+  "Build method name": "build 方法名",
+  "Private builder constructor": "Builder 私有构造器",
+  "Force creation through the factory method.": "强制通过工厂方法创建实例。",
+  "Use existing setters in build()": "build() 优先使用已有 setter",
+  "When the class has setXxx methods, build() calls them instead of assigning fields directly. A standalone builder always needs setters or an all-args constructor.": "类中存在 setXxx 方法时，build() 调用 setter 而非直接给字段赋值。独立 Builder 始终需要 setter 或全参构造器。"
+}
