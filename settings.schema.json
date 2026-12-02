@@ -1,5 +1,12 @@
 {
   "properties": {
+    "style": {
+      "type": "string",
+      "title": "Builder style",
+      "description": "custom: the options below. intellij: the classic IntelliJ Builder plugin shape — factory inside the builder (aUser()/anOrder()), setXxx methods, build variable 'data'. fluent: withXxx methods and a builder() factory on the class. template: your own template text below.",
+      "enum": ["custom", "intellij", "fluent", "template"],
+      "default": "custom"
+    },
     "builderClassName": {
       "type": "string",
       "title": "Builder class name",
@@ -8,26 +15,40 @@
     },
     "methodPrefix": {
       "type": "string",
-      "title": "Fluent method prefix",
+      "title": "Fluent method prefix (custom style)",
       "description": "Prefix of the builder's setter-like methods: none (name(...)), with (withName(...)) or set (setName(...)).",
       "enum": ["", "with", "set"],
       "default": ""
     },
     "generateFactoryMethod": {
       "type": "boolean",
-      "title": "Generate a static factory method on the class",
-      "description": "Adds public static Builder builder() to the class (inner mode). Skipped when a method with that name already exists.",
+      "title": "Generate a static factory method",
+      "description": "Inner mode: skipped when a method with that name already exists on the class. The standalone builder always has one.",
       "default": true
+    },
+    "factoryLocation": {
+      "type": "string",
+      "title": "Factory method location (custom style)",
+      "description": "class: public static Builder builder() on the class itself. builder: inside the Builder class, like the IntelliJ style. none: no factory.",
+      "enum": ["class", "builder", "none"],
+      "default": "class"
     },
     "factoryMethodName": {
       "type": "string",
       "title": "Factory method name",
+      "description": "Supports {{Class}} (the class name as written) and {{class}} (decapitalized), e.g. a{{Class}} produces aUser.",
       "default": "builder"
     },
     "buildMethodName": {
       "type": "string",
       "title": "Build method name",
       "default": "build"
+    },
+    "buildVarName": {
+      "type": "string",
+      "title": "Build variable name (custom style)",
+      "description": "The local variable in build(), e.g. data. Empty derives it from the class name (user), avoiding field collisions.",
+      "default": ""
     },
     "privateConstructor": {
       "type": "boolean",
@@ -40,6 +61,13 @@
       "title": "Use existing setters in build()",
       "description": "When the class has setXxx methods, build() calls them instead of assigning fields directly. A standalone builder always needs setters or an all-args constructor.",
       "default": true
+    },
+    "template": {
+      "type": "string",
+      "title": "Builder template (template style)",
+      "description": "The builder shape, written at column 0. Placeholders: {{Class}} {{class}} {{Builder}} {{var}} {{typeParams}} {{diamond}} {{factoryName}} {{buildName}}; {{#fields}}…{{/fields}} repeats per field with {{name}} {{Name}} {{type}} {{method}} {{setter}}; {{buildBody}} splices the build() statements; {{factory}} splices the factory method.",
+      "multiline": true,
+      "default": ""
     }
   }
 }

@@ -16,17 +16,17 @@
     {
       "id": "saaak.builder-generator",
       "name": "Builder Generator",
-      "version": "0.1.1",
-      "description": "Generate the Builder pattern for Java classes and records: an inner static Builder with fluent methods and a build() that uses your constructors or setters, a standalone builder class in a new file, or the code on the clipboard. Also offered as an Alt+Enter code action. No language server needed.",
+      "version": "0.2.0",
+      "description": "Generate the Builder pattern for Java classes and records: an inner static Builder with fluent methods and a build() that uses your constructors or setters, a standalone builder class in a new file, or the code on the clipboard. Styles: the classic IntelliJ shape (aXxx() factory, setXxx methods), fluent, fully custom options or your own template. Also an Alt+Enter code action. No language server needed.",
       "descriptionLocales": {
-        "zh-CN": "为 Java 类和 record 生成 Builder 模式：内部静态 Builder（链式方法 + 使用已有构造器或 setter 的 build()）、写入新文件的独立 Builder 类，或复制到剪贴板。也以 Alt+Enter 代码操作提供。无需语言服务器。"
+        "zh-CN": "为 Java 类和 record 生成 Builder 模式：内部静态 Builder（链式方法 + 使用已有构造器或 setter 的 build()）、写入新文件的独立 Builder 类，或复制到剪贴板。风格：经典 IntelliJ 样式（aXxx() 工厂、setXxx 方法）、fluent、完全自定义选项或自定义模板。也以 Alt+Enter 代码操作提供。无需语言服务器。"
       },
       "authors": [
         "saaak"
       ],
       "publisher": "saaak",
-      "download": "saaak.builder-generator-0.1.1.oiplugin",
-      "digest": "90e5380e2f346a9cd13b637885bee85d2f3fc0344a68dfefeb667b9a2f2e489a",
+      "download": "saaak.builder-generator-0.2.0.oiplugin",
+      "digest": "3a32543ac71947e5fb012e712c18b2b5f4f33f3891f0a8bc6734e2ae86bf4439",
       "capabilities": [
         "editor.read",
         "editor.write",
@@ -40,9 +40,9 @@
       ],
       "icon": null,
       "homepage": null,
-      "notes": "0.1.1 — fix: editor context-menu entries were greyed out (the editorFocus when-clause turns false while the menu holds focus); commands now gate on editorLangId only.\n0.1.0 — first release: inner builder, standalone builder file, clipboard copy, code action; classes and records; generics, setters and all-args constructors; configurable names and prefixes.",
+      "notes": "0.2.0 — builder styles: the classic IntelliJ shape (aXxx() factory inside the builder, setXxx methods, data variable) as a preset, a fluent preset, factory location/name patterns and build variable as options, plus a full custom template mode.\n0.1.1 — fix: greyed-out editor context-menu entries.\n0.1.0 — first release.",
       "notesLocales": {
-        "zh-CN": "0.1.1 — 修复：编辑器右键菜单里 Builder 生成器条目置灰的问题（菜单持有焦点时 editorFocus 条件为 false）；命令条件改为仅判断 editorLangId。\n0.1.0 — 首个版本：内部 Builder、独立 Builder 文件、剪贴板复制、代码操作；支持类与 record；泛型、setter 与全参构造器；类名与方法前缀可配置。"
+        "zh-CN": "0.2.0 — Builder 风格：经典 IntelliJ 样式预设（Builder 内部 aXxx() 工厂、setXxx 方法、data 变量）、fluent 预设、工厂位置/名称模式与 build 变量名选项，以及完整的自定义模板模式。\n0.1.1 — 修复右键菜单条目置灰。\n0.1.0 — 首个版本。"
       },
       "downloads": null,
       "featured": false,

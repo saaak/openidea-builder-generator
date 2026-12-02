@@ -39,6 +39,85 @@ Final fields without setters need an all-args constructor. A standalone builder 
 - 已有同名 Builder 内部类时拒绝重复生成；已有同名工厂方法时跳过工厂。/ Refuses to duplicate an existing builder class; skips the factory when a method with that name exists.
 - 跟随文件缩进（空格或 Tab）。/ Keeps the file's indentation (spaces or tabs).
 
+### 风格 / Styles
+
+Settings › Plugins › Builder Generator › **Builder style**：
+
+| 风格 | 形状 |
+| --- | --- |
+| `custom`（默认） | 用下方各项选项自由组合：方法前缀（无/`with`/`set`）、工厂位置（类上/Builder 内/不生成）、工厂名（支持 `{{Class}}`/`{{class}}` 占位符，如 `a{{Class}}` → `aUser`）、build 变量名（如 `data`，留空按类名推导）。 |
+| `intellij` | 经典 IntelliJ Builder 插件样式：工厂在 Builder 内部 `aUser()`/`anOrder()`（元音开头用 an，U 读 "yoo" 算辅音）、`setXxx` 链式方法、build 变量 `data`、类上不加工厂。 |
+| `fluent` | `withXxx` 方法 + 类上的 `builder()` 工厂。 |
+| `template` | 完全自定义模板（见下）。 |
+
+`intellij` 风格输出示例 / example output:
+
+```java
+public static final class Builder {
+    private Integer code;
+    private List<PartnerUserCouponView> coupons;
+
+    private Builder() {
+    }
+
+    public static Builder aPartnerUserCouponResponseData() {
+        return new Builder();
+    }
+
+    public Builder setCode(Integer code) {
+        this.code = code;
+        return this;
+    }
+    // …
+
+    public PartnerUserCouponResponseData build() {
+        PartnerUserCouponResponseData data = new PartnerUserCouponResponseData();
+        data.setCode(code);
+        data.setCoupons(coupons);
+        return data;
+    }
+}
+```
+
+### 自定义模板 / Custom templates
+
+`template` 风格下，在设置的 **Builder template** 里写模板（从第 0 列写起，插入时自动缩进到类内）：
+
+- 标量：`{{Class}}` `{{class}}` `{{Builder}}` `{{var}}` `{{typeParams}}` `{{diamond}}` `{{factoryName}}` `{{buildName}}`
+- 字段循环：`{{#fields}} … {{/fields}}`（标签独占一行），内部可用 `{{name}}` `{{Name}}` `{{type}}` `{{method}}`（按前缀生成的链式方法名）`{{setter}}`（已有 setter 名，没有则空）
+- 块：`{{buildBody}}` 嵌入 build() 的语句（构造器/setter 策略仍由插件保证正确）；`{{factory}}` 嵌入工厂方法块
+- 未知占位符会报错，不会把 `{{…}}` 漏进生成代码
+
+Write the template at column 0; it is indented into the class on insert. `{{buildBody}}` keeps the plugin's constructor/setter strategy, so templates cannot produce code that does not compile. Unknown placeholders are an error.
+
+复现 IntelliJ 风格的模板示例 / a template reproducing the IntelliJ shape:
+
+```
+public static final class {{Builder}} {
+{{#fields}}
+    private {{type}} {{name}};
+{{/fields}}
+
+    private {{Builder}}() {
+    }
+
+    {{factory}}
+{{#fields}}
+
+    public {{Builder}} {{method}}({{type}} {{name}}) {
+        this.{{name}} = {{name}};
+        return this;
+    }
+{{/fields}}
+
+    public {{Class}} {{buildName}}() {
+        {{buildBody}}
+    }
+}
+```
+
+（配合 custom 选项：前缀 `set`、工厂位置 `builder`、工厂名 `a{{Class}}`、变量名 `data`。）
+
 ### 设置 / Settings
 
 Settings › Plugins › Builder Generator：Builder 类名、方法前缀（无 / `with` / `set`）、是否生成静态工厂、工厂方法名、build 方法名、私有构造器、build() 是否优先用 setter。
@@ -70,7 +149,7 @@ A signed package is refused by *Install from Disk* (`unknown publisher`): the ID
 
 **A. 未签名包（最简单）/ unsigned package (simplest)**
 
-`saaak.builder-generator-0.1.1-unsigned.oiplugin`（`openidea-plugin pack .` 不带 `--key` 生成）→ Settings › Plugins › **Install from Disk**，接受「未签名」警告即可。
+`saaak.builder-generator-0.2.0-unsigned.oiplugin`（`openidea-plugin pack .` 不带 `--key` 生成）→ Settings › Plugins › **Install from Disk**，接受「未签名」警告即可。
 Install the unsigned package from disk and accept the unsigned warning.
 
 **B. 自托管市场（保留签名验证）/ self-hosted market (keeps signature verification)**

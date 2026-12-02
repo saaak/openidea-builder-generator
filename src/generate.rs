@@ -13,27 +13,77 @@ use crate::java::{ClassInfo, Field, Kind, Source, capitalize, decapitalize, norm
 
 #[derive(Clone, Debug)]
 pub struct Options {
+    /// `custom` (the knobs below), `intellij`, `fluent` or `template`.
+    pub style: String,
     pub builder_class_name: String,
     pub method_prefix: String,
     pub generate_factory: bool,
+    /// Factory name; `{{Class}}`/`{{class}}` expand to the class name.
     pub factory_name: String,
+    /// Where the static factory goes: `class`, `builder` or `none`.
+    pub factory_location: String,
     pub build_name: String,
+    /// Local variable in build(); empty picks one from the class name.
+    pub build_var_name: String,
     pub private_constructor: bool,
     pub use_setters: bool,
+    /// The full builder template when `style` is `template`.
+    pub template: String,
 }
 
 impl Default for Options {
     fn default() -> Self {
         Options {
+            style: "custom".into(),
             builder_class_name: "Builder".into(),
             method_prefix: String::new(),
             generate_factory: true,
             factory_name: "builder".into(),
+            factory_location: "class".into(),
             build_name: "build".into(),
+            build_var_name: String::new(),
             private_constructor: true,
             use_setters: true,
+            template: String::new(),
         }
     }
+}
+
+impl Options {
+    /// The concrete knobs for a class: the `intellij` and `fluent` presets
+    /// fill in factory placement and name, method prefix and build variable;
+    /// `custom`/`template` keep the user's own values. Shared options (builder
+    /// class name, build method name, private constructor, setters, factory
+    /// generation) always apply.
+    pub fn resolved(&self, class_name: &str) -> Options {
+        let mut o = self.clone();
+        match self.style.as_str() {
+            "intellij" => {
+                // The classic IntelliJ Builder plugin: a factory inside the
+                // builder (`aUser()` / `anOrder()`), `setXxx` methods, `data`.
+                // `U` reads as "yoo" in code names (User, Util, UUID): `a`.
+                let article = if class_name.chars().next().is_some_and(|c| "AEIOaeio".contains(c)) { "an" } else { "a" };
+                o.factory_location = "builder".into();
+                o.factory_name = format!("{article}{{{{Class}}}}");
+                o.method_prefix = "set".into();
+                if o.build_var_name.is_empty() {
+                    o.build_var_name = "data".into();
+                }
+            }
+            "fluent" => {
+                o.factory_location = "class".into();
+                o.factory_name = "builder".into();
+                o.method_prefix = "with".into();
+            }
+            _ => {} // custom / template: the knobs as configured
+        }
+        o
+    }
+}
+
+/// Expands `{{Class}}` (verbatim) and `{{class}}` (decapitalized) in a name.
+pub fn expand_pattern(pattern: &str, class_name: &str) -> String {
+    pattern.replace("{{Class}}", class_name).replace("{{class}}", &decapitalize(class_name))
 }
 
 /// The inner builder: where to insert (byte offset) and what.
@@ -55,14 +105,31 @@ pub struct Standalone {
 
 pub fn validate(opts: &Options) -> Result<(), String> {
     for (label, name) in
-        [("builder class name", &opts.builder_class_name), ("factory method name", &opts.factory_name), ("build method name", &opts.build_name)]
+        [("builder class name", &opts.builder_class_name), ("build method name", &opts.build_name)]
     {
         if !is_identifier(name) {
             return Err(format!("'{name}' is not a valid Java identifier ({label})"));
         }
     }
+    if !matches!(opts.style.as_str(), "custom" | "intellij" | "fluent" | "template") {
+        return Err(format!("unknown builder style '{}'", opts.style));
+    }
+    if !matches!(opts.factory_location.as_str(), "class" | "builder" | "none") {
+        return Err(format!("unknown factory location '{}'", opts.factory_location));
+    }
     if !matches!(opts.method_prefix.as_str(), "" | "with" | "set") {
         return Err(format!("unknown method prefix '{}'", opts.method_prefix));
+    }
+    if !opts.build_var_name.is_empty() && !is_identifier(&opts.build_var_name) {
+        return Err(format!("'{}' is not a valid Java identifier (build variable name)", opts.build_var_name));
+    }
+    if opts.style == "template" && opts.template.trim().is_empty() {
+        return Err("the builder template is empty; write one in Settings › Plugins › Builder Generator".into());
+    }
+    // The factory name may carry {{Class}}/{{class}} tokens; check the shape.
+    let probe = expand_pattern(&opts.factory_name, "Probe");
+    if opts.generate_factory && opts.factory_location != "none" && !is_identifier(&probe) {
+        return Err(format!("'{}' is not a valid Java identifier (factory method name)", opts.factory_name));
     }
     Ok(())
 }
@@ -110,7 +177,7 @@ fn plan(class: &ClassInfo, opts: &Options, standalone: bool) -> Result<Plan, Str
         params.len() == fields.len()
             && params.iter().zip(fields).all(|(p, f)| normalize_type(&p.ty) == normalize_type(&f.ty))
     });
-    let var = variable_name(class, fields);
+    let var = variable_name(class, fields, opts)?;
     if no_args {
         let mut lines = Vec::new();
         let mut missing = Vec::new();
@@ -150,8 +217,19 @@ fn plan(class: &ClassInfo, opts: &Options, standalone: bool) -> Result<Plan, Str
     ))
 }
 
-/// The local variable in `build()`: `userName`-style, never shadowing a field.
-fn variable_name(class: &ClassInfo, fields: &[Field]) -> String {
+/// The local variable in `build()`: the configured name, else one derived
+/// from the class name, never shadowing a field.
+fn variable_name(class: &ClassInfo, fields: &[Field], opts: &Options) -> Result<String, String> {
+    if !opts.build_var_name.is_empty() {
+        let v = opts.build_var_name.clone();
+        if !fields.iter().any(|f| f.name == v) {
+            return Ok(v);
+        }
+        if opts.style != "intellij" {
+            return Err(format!("the build variable '{v}' shadows a field; pick another name in settings."));
+        }
+        // The intellij preset's `data` degrades to the automatic name.
+    }
     let mut var = decapitalize(&class.name);
     if is_keyword(&var) || fields.iter().any(|f| f.name == var) {
         var = "instance".into();
@@ -159,7 +237,7 @@ fn variable_name(class: &ClassInfo, fields: &[Field]) -> String {
     if fields.iter().any(|f| f.name == var) {
         var = "result".into();
     }
-    var
+    Ok(var)
 }
 
 /// Fluent method name for a field under the configured prefix.
@@ -167,7 +245,9 @@ fn fluent_name(field: &str, prefix: &str) -> String {
     if prefix.is_empty() { field.to_owned() } else { format!("{prefix}{}", capitalize(field)) }
 }
 
-fn check_method_names(class: &ClassInfo, opts: &Options, standalone: bool) -> Result<Vec<(String, String, String)>, String> {
+/// Fluent method names, checked against the build method and a factory that
+/// lives inside the builder class (`factory_inside`).
+fn check_method_names(class: &ClassInfo, opts: &Options, factory_inside: Option<&str>) -> Result<Vec<(String, String, String)>, String> {
     let fields = class.builder_fields();
     let mut out = Vec::new();
     for f in fields {
@@ -178,11 +258,13 @@ fn check_method_names(class: &ClassInfo, opts: &Options, standalone: bool) -> Re
                 f.name
             ));
         }
-        if standalone && m == opts.factory_name {
-            return Err(format!(
-                "field '{}' would produce a method '{m}' that collides with the factory method; change the factory method name or the prefix in settings.",
-                f.name
-            ));
+        if let Some(fname) = factory_inside {
+            if m == fname {
+                return Err(format!(
+                    "field '{}' would produce a method '{m}' that collides with the factory method; change the factory method name or the prefix in settings.",
+                    f.name
+                ));
+            }
         }
         if out.iter().any(|(prev, _, _): &(String, String, String)| prev == &m) {
             return Err(format!("two fields produce the same builder method '{m}'; use a method prefix in settings."));
@@ -208,7 +290,12 @@ pub fn inner(src: &Source, class: &ClassInfo, opts: &Options) -> Result<Inner, S
             class.name, opts.builder_class_name
         ));
     }
-    let methods = check_method_names(class, opts, false)?;
+    let opts = &opts.resolved(&class.name);
+    let factory_name = expand_pattern(&opts.factory_name, &class.name);
+    let factory_on_class =
+        opts.generate_factory && opts.factory_location == "class" && !class.methods.iter().any(|m| m.name == factory_name);
+    let factory_in_builder = opts.generate_factory && opts.factory_location == "builder";
+    let methods = check_method_names(class, opts, factory_in_builder.then_some(factory_name.as_str()))?;
     let plan = plan(class, opts, false)?;
     let tp = &class.type_params;
     let builder_ref = format!("{}{tp}", opts.builder_class_name);
@@ -221,40 +308,56 @@ pub fn inner(src: &Source, class: &ClassInfo, opts: &Options) -> Result<Inner, S
     let i2 = format!("{i1}{unit}");
     let i3 = format!("{i2}{unit}");
 
-    let mut lines: Vec<String> = Vec::new();
-    let has_factory = opts.generate_factory && !class.methods.iter().any(|m| m.name == opts.factory_name);
-    if has_factory {
-        let tp_space = if tp.is_empty() { String::new() } else { format!("{tp} ") };
-        lines.push(format!("{i1}public static {tp_space}{builder_ref} {}() {{", opts.factory_name));
-        lines.push(format!("{i2}return new {}{diamond}();", opts.builder_class_name));
-        lines.push(format!("{i1}}}"));
-        lines.push(String::new());
-    }
-    lines.push(format!("{i1}public static final class {}{tp} {{", opts.builder_class_name));
-    for f in fields {
-        lines.push(format!("{i2}private {} {};", f.ty, f.name));
-    }
-    lines.push(String::new());
-    if opts.private_constructor {
-        lines.push(format!("{i2}private {}() {{", opts.builder_class_name));
-        lines.push(format!("{i2}}}"));
-        lines.push(String::new());
-    }
-    for (i, (m, ty, name)) in methods.iter().enumerate() {
-        if i > 0 {
+    let code = if opts.style == "template" {
+        let vars = template_vars(class, opts, &factory_name, &plan, &methods, &unit, &opts.builder_class_name);
+        let rendered = crate::template::render(&opts.template, &vars)?;
+        // The template is written at column 0; shift it to the member indent.
+        rendered
+            .lines()
+            .map(|l| if l.trim().is_empty() { String::new() } else { format!("{i1}{l}") })
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n"
+    } else {
+        let mut lines: Vec<String> = Vec::new();
+        if factory_on_class {
+            for l in factory_lines(&opts.builder_class_name, &builder_ref, tp, diamond, &factory_name, &unit) {
+                lines.push(format!("{i1}{l}"));
+            }
             lines.push(String::new());
         }
-        lines.push(format!("{i2}public {builder_ref} {m}({ty} {name}) {{"));
-        lines.push(format!("{i3}this.{name} = {name};"));
-        lines.push(format!("{i3}return this;"));
+        lines.push(format!("{i1}public static final class {}{tp} {{", opts.builder_class_name));
+        for f in fields {
+            lines.push(format!("{i2}private {} {};", f.ty, f.name));
+        }
+        lines.push(String::new());
+        if opts.private_constructor {
+            lines.push(format!("{i2}private {}() {{", opts.builder_class_name));
+            lines.push(format!("{i2}}}"));
+            lines.push(String::new());
+        }
+        if factory_in_builder {
+            for l in factory_lines(&opts.builder_class_name, &builder_ref, tp, diamond, &factory_name, &unit) {
+                lines.push(format!("{i2}{l}"));
+            }
+            lines.push(String::new());
+        }
+        for (i, (m, ty, name)) in methods.iter().enumerate() {
+            if i > 0 {
+                lines.push(String::new());
+            }
+            lines.push(format!("{i2}public {builder_ref} {m}({ty} {name}) {{"));
+            lines.push(format!("{i3}this.{name} = {name};"));
+            lines.push(format!("{i3}return this;"));
+            lines.push(format!("{i2}}}"));
+        }
+        lines.push(String::new());
+        lines.push(format!("{i2}public {outer_ref} {}() {{", opts.build_name));
+        render_build(&mut lines, &plan, &outer_ref, &class.name, diamond, &i3);
         lines.push(format!("{i2}}}"));
-    }
-    lines.push(String::new());
-    lines.push(format!("{i2}public {outer_ref} {}() {{", opts.build_name));
-    render_build(&mut lines, &plan, &outer_ref, &class.name, diamond, &i3);
-    lines.push(format!("{i2}}}"));
-    lines.push(format!("{i1}}}"));
-    let code = lines.join("\n") + "\n";
+        lines.push(format!("{i1}}}"));
+        lines.join("\n") + "\n"
+    };
 
     // Insert on the closing brace's own line when it has only whitespace
     // before it; otherwise right before the brace (a one-line class body).
@@ -267,6 +370,72 @@ pub fn inner(src: &Source, class: &ClassInfo, opts: &Options) -> Result<Inner, S
         (closing, format!("\n{code}{class_indent}"))
     };
     Ok(Inner { insert_at, text, code })
+}
+
+/// The static factory method, relative indentation (first line at column 0).
+fn factory_lines(
+    builder_name: &str,
+    builder_ref: &str,
+    tp: &str,
+    diamond: &str,
+    factory_name: &str,
+    unit: &str,
+) -> Vec<String> {
+    let tp_space = if tp.is_empty() { String::new() } else { format!("{tp} ") };
+    vec![
+        format!("public static {tp_space}{builder_ref} {factory_name}() {{"),
+        format!("{unit}return new {builder_name}{diamond}();"),
+        "}".to_owned(),
+    ]
+}
+
+/// The values a user template sees.
+fn template_vars(
+    class: &ClassInfo,
+    opts: &Options,
+    factory_name: &str,
+    plan: &Plan,
+    methods: &[(String, String, String)],
+    unit: &str,
+    builder_name: &str,
+) -> crate::template::Vars {
+    let tp = &class.type_params;
+    let diamond = if tp.is_empty() { "" } else { "<>" };
+    let outer_ref = format!("{}{tp}", class.name);
+    let builder_ref = format!("{builder_name}{tp}");
+    let var = match plan {
+        Plan::Assign { var, .. } => var.clone(),
+        Plan::Args(_) => variable_name(class, class.builder_fields(), opts).unwrap_or_else(|_| "instance".into()),
+    };
+    let fields = class
+        .builder_fields()
+        .iter()
+        .map(|f| crate::template::FieldVars {
+            name: f.name.clone(),
+            capitalized: capitalize(&f.name),
+            ty: f.ty.clone(),
+            method: methods.iter().find(|(_, _, n)| n == &f.name).map(|(m, _, _)| m.clone()).unwrap_or_default(),
+            setter: class.setter_for(&f.name).unwrap_or_default().to_owned(),
+        })
+        .collect();
+    let factory = if opts.generate_factory && opts.factory_location != "none" {
+        factory_lines(builder_name, &builder_ref, tp, diamond, factory_name, unit)
+    } else {
+        Vec::new()
+    };
+    crate::template::Vars {
+        class: class.name.clone(),
+        class_decap: decapitalize(&class.name),
+        builder: builder_name.to_owned(),
+        var,
+        type_params: tp.clone(),
+        diamond: diamond.to_owned(),
+        factory_name: factory_name.to_owned(),
+        build_name: opts.build_name.clone(),
+        fields,
+        build_body: build_body_lines(plan, &outer_ref, &class.name, diamond),
+        factory,
+    }
 }
 
 /// The standalone `<Class>Builder` file, in the same package.
@@ -282,8 +451,10 @@ pub fn standalone(src: &Source, class: &ClassInfo, opts: &Options) -> Result<Sta
     if fields.is_empty() {
         return Err(format!("class '{}' has no instance fields to build.", class.name));
     }
+    let opts = &opts.resolved(&class.name);
     let builder_name = format!("{}{}", class.name, opts.builder_class_name);
-    let methods = check_method_names(class, opts, true)?;
+    let factory_name = expand_pattern(&opts.factory_name, &class.name);
+    let methods = check_method_names(class, opts, Some(&factory_name))?;
     let plan = plan(class, opts, true)?;
     let tp = &class.type_params;
     let builder_ref = format!("{builder_name}{tp}");
@@ -304,47 +475,57 @@ pub fn standalone(src: &Source, class: &ClassInfo, opts: &Options) -> Result<Sta
         }
         lines.push(String::new());
     }
-    lines.push(format!("public final class {builder_name}{tp} {{"));
-    for f in fields {
-        lines.push(format!("{i1}private {} {};", f.ty, f.name));
-    }
-    lines.push(String::new());
-    if opts.private_constructor {
-        lines.push(format!("{i1}private {builder_name}() {{"));
-        lines.push(format!("{i1}}}"));
+    if opts.style == "template" {
+        let vars = template_vars(class, opts, &factory_name, &plan, &methods, &unit, &builder_name);
+        let rendered = crate::template::render(&opts.template, &vars)?;
+        lines.extend(rendered.lines().map(str::to_owned));
+    } else {
+        lines.push(format!("public final class {builder_name}{tp} {{"));
+        for f in fields {
+            lines.push(format!("{i1}private {} {};", f.ty, f.name));
+        }
         lines.push(String::new());
-    }
-    let tp_space = if tp.is_empty() { String::new() } else { format!("{tp} ") };
-    lines.push(format!("{i1}public static {tp_space}{builder_ref} {}() {{", opts.factory_name));
-    lines.push(format!("{i2}return new {builder_name}{diamond}();"));
-    lines.push(format!("{i1}}}"));
-    for (m, ty, name) in &methods {
+        if opts.private_constructor {
+            lines.push(format!("{i1}private {builder_name}() {{"));
+            lines.push(format!("{i1}}}"));
+            lines.push(String::new());
+        }
+        // The factory is the standalone builder's entry point: always there.
+        for l in factory_lines(&builder_name, &builder_ref, tp, diamond, &factory_name, &unit) {
+            lines.push(format!("{i1}{l}"));
+        }
+        for (m, ty, name) in &methods {
+            lines.push(String::new());
+            lines.push(format!("{i1}public {builder_ref} {m}({ty} {name}) {{"));
+            lines.push(format!("{i2}this.{name} = {name};"));
+            lines.push(format!("{i2}return this;"));
+            lines.push(format!("{i1}}}"));
+        }
         lines.push(String::new());
-        lines.push(format!("{i1}public {builder_ref} {m}({ty} {name}) {{"));
-        lines.push(format!("{i2}this.{name} = {name};"));
-        lines.push(format!("{i2}return this;"));
+        lines.push(format!("{i1}public {outer_ref} {}() {{", opts.build_name));
+        render_build(&mut lines, &plan, &outer_ref, &class.name, diamond, &i2);
         lines.push(format!("{i1}}}"));
+        lines.push("}".to_owned());
     }
-    lines.push(String::new());
-    lines.push(format!("{i1}public {outer_ref} {}() {{", opts.build_name));
-    render_build(&mut lines, &plan, &outer_ref, &class.name, diamond, &i2);
-    lines.push(format!("{i1}}}"));
-    lines.push("}".to_owned());
     Ok(Standalone { file_name: format!("{builder_name}.java"), text: lines.join("\n") + "\n" })
 }
 
-fn render_build(lines: &mut Vec<String>, plan: &Plan, outer_ref: &str, outer_name: &str, diamond: &str, indent: &str) {
+/// `build()` statements without indentation (for templates and splicing).
+fn build_body_lines(plan: &Plan, outer_ref: &str, outer_name: &str, diamond: &str) -> Vec<String> {
     match plan {
-        Plan::Args(args) => {
-            lines.push(format!("{indent}return new {outer_name}{diamond}({});", args.join(", ")));
-        }
+        Plan::Args(args) => vec![format!("return new {outer_name}{diamond}({});", args.join(", "))],
         Plan::Assign { var, lines: stmts } => {
-            lines.push(format!("{indent}{outer_ref} {var} = new {outer_name}{diamond}();"));
-            for s in stmts {
-                lines.push(format!("{indent}{s}"));
-            }
-            lines.push(format!("{indent}return {var};"));
+            let mut out = vec![format!("{outer_ref} {var} = new {outer_name}{diamond}();")];
+            out.extend(stmts.iter().cloned());
+            out.push(format!("return {var};"));
+            out
         }
+    }
+}
+
+fn render_build(lines: &mut Vec<String>, plan: &Plan, outer_ref: &str, outer_name: &str, diamond: &str, indent: &str) {
+    for l in build_body_lines(plan, outer_ref, outer_name, diamond) {
+        lines.push(format!("{indent}{l}"));
     }
 }
 
@@ -566,5 +747,136 @@ mod tests {
         assert!(validate(&o).is_err());
         let o = Options { method_prefix: "put".into(), ..opts() };
         assert!(validate(&o).is_err());
+        let o = Options { style: "fancy".into(), ..opts() };
+        assert!(validate(&o).is_err());
+        let o = Options { factory_location: "outside".into(), ..opts() };
+        assert!(validate(&o).is_err());
+        let o = Options { build_var_name: "2fast".into(), ..opts() };
+        assert!(validate(&o).is_err());
+        let o = Options { style: "template".into(), ..opts() };
+        assert!(validate(&o).unwrap_err().contains("template is empty"));
+    }
+
+    const COUPON_CLASS: &str = "class PartnerUserCouponResponseData {\n    private Integer code;\n    private List<PartnerUserCouponView> coupons;\n    public void setCode(Integer code) { this.code = code; }\n    public void setCoupons(List<PartnerUserCouponView> coupons) { this.coupons = coupons; }\n}\n";
+
+    const INTELLIJ_SHAPE: &str = "    public static final class Builder {\n        private Integer code;\n        private List<PartnerUserCouponView> coupons;\n\n        private Builder() {\n        }\n\n        public static Builder aPartnerUserCouponResponseData() {\n            return new Builder();\n        }\n\n        public Builder setCode(Integer code) {\n            this.code = code;\n            return this;\n        }\n\n        public Builder setCoupons(List<PartnerUserCouponView> coupons) {\n            this.coupons = coupons;\n            return this;\n        }\n\n        public PartnerUserCouponResponseData build() {\n            PartnerUserCouponResponseData data = new PartnerUserCouponResponseData();\n            data.setCode(code);\n            data.setCoupons(coupons);\n            return data;\n        }\n    }\n";
+
+    #[test]
+    fn intellij_preset_matches_the_classic_shape() {
+        let src = Source::parse(COUPON_CLASS);
+        let o = Options { style: "intellij".into(), ..opts() };
+        let built = inner(&src, &src.classes[0], &o).unwrap();
+        assert_eq!(built.code, INTELLIJ_SHAPE);
+        assert!(!built.code.contains("public static Builder builder()"), "no factory on the class");
+    }
+
+    #[test]
+    fn intellij_an_before_vowel() {
+        let src = Source::parse("class Apple {\n    private int x;\n}\n");
+        let o = Options { style: "intellij".into(), ..opts() };
+        let built = inner(&src, &src.classes[0], &o).unwrap();
+        assert!(built.code.contains("public static Builder anApple()"));
+    }
+
+    #[test]
+    fn fluent_preset() {
+        let src = Source::parse("class User {\n    private String name;\n}\n");
+        let o = Options { style: "fluent".into(), ..opts() };
+        let built = inner(&src, &src.classes[0], &o).unwrap();
+        assert!(built.code.contains("public static Builder builder()"));
+        assert!(built.code.contains("public Builder withName(String name)"));
+    }
+
+    #[test]
+    fn custom_knobs_reproduce_intellij() {
+        let src = Source::parse(COUPON_CLASS);
+        let o = Options {
+            factory_location: "builder".into(),
+            factory_name: "a{{Class}}".into(),
+            method_prefix: "set".into(),
+            build_var_name: "data".into(),
+            ..opts()
+        };
+        let built = inner(&src, &src.classes[0], &o).unwrap();
+        assert_eq!(built.code, INTELLIJ_SHAPE);
+    }
+
+    #[test]
+    fn factory_location_none_and_class_dedup() {
+        let src = Source::parse("class User {\n    private String name;\n}\n");
+        let o = Options { factory_location: "none".into(), ..opts() };
+        let built = inner(&src, &src.classes[0], &o).unwrap();
+        assert!(!built.code.contains("public static Builder"));
+        // A factory inside the builder colliding with a fluent method.
+        let src2 = Source::parse("class User {\n    private String aUser;\n}\n");
+        let o2 = Options { factory_location: "builder".into(), factory_name: "a{{Class}}".into(), ..opts() };
+        assert!(inner(&src2, &src2.classes[0], &o2).unwrap_err().contains("collides"));
+    }
+
+    #[test]
+    fn build_var_name_rules() {
+        let src = Source::parse("class User {\n    private String name;\n}\n");
+        let o = Options { build_var_name: "name".into(), ..opts() };
+        assert!(inner(&src, &src.classes[0], &o).unwrap_err().contains("shadows"));
+        // The intellij preset's `data` degrades when a field owns the name.
+        let src2 = Source::parse("class User {\n    private String data;\n}\n");
+        let o2 = Options { style: "intellij".into(), ..opts() };
+        let built = inner(&src2, &src2.classes[0], &o2).unwrap();
+        assert!(built.code.contains("User user = new User();"));
+    }
+
+    const INTELLIJ_TEMPLATE: &str = "public static final class {{Builder}} {\n{{#fields}}\n    private {{type}} {{name}};\n{{/fields}}\n\n    private {{Builder}}() {\n    }\n\n    {{factory}}\n{{#fields}}\n\n    public {{Builder}} {{method}}({{type}} {{name}}) {\n        this.{{name}} = {{name}};\n        return this;\n    }\n{{/fields}}\n\n    public {{Class}} {{buildName}}() {\n        {{buildBody}}\n    }\n}\n";
+
+    #[test]
+    fn template_mode_reproduces_intellij() {
+        let src = Source::parse(COUPON_CLASS);
+        let o = Options {
+            style: "template".into(),
+            template: INTELLIJ_TEMPLATE.into(),
+            factory_location: "builder".into(),
+            factory_name: "a{{Class}}".into(),
+            method_prefix: "set".into(),
+            build_var_name: "data".into(),
+            ..opts()
+        };
+        let built = inner(&src, &src.classes[0], &o).unwrap();
+        assert_eq!(built.code, INTELLIJ_SHAPE);
+    }
+
+    #[test]
+    fn template_errors_surface() {
+        let src = Source::parse(COUPON_CLASS);
+        let o = Options { style: "template".into(), template: "{{#fields}}\n{{typo}}\n{{/fields}}".into(), ..opts() };
+        assert!(inner(&src, &src.classes[0], &o).unwrap_err().contains("{{typo}}"));
+    }
+
+    #[test]
+    fn template_standalone_gets_the_package_header() {
+        let text = "package com.acme;\n\nimport java.util.List;\n\npublic class User {\n    private String name;\n    public void setName(String name) { this.name = name; }\n}\n";
+        let src = Source::parse(text);
+        let o = Options {
+            style: "template".into(),
+            template: "public final class {{Builder}} {\n{{#fields}}\n    private {{type}} {{name}};\n{{/fields}}\n\n    {{factory}}\n{{#fields}}\n\n    public {{Builder}} {{method}}({{type}} {{name}}) {\n        this.{{name}} = {{name}};\n        return this;\n    }\n{{/fields}}\n\n    public {{Class}} {{buildName}}() {\n        {{buildBody}}\n    }\n}\n".into(),
+            method_prefix: "set".into(),
+            ..opts()
+        };
+        let st = standalone(&src, &src.classes[0], &o).unwrap();
+        assert_eq!(st.file_name, "UserBuilder.java");
+        assert!(st.text.starts_with("package com.acme;\n\nimport java.util.List;\n\npublic final class UserBuilder {"));
+        assert!(st.text.contains("public static UserBuilder builder()"));
+        assert!(st.text.contains("user.setName(name);"));
+    }
+
+    #[test]
+    fn template_record_and_generics() {
+        let src = Source::parse("record Pair<A, B>(A first, B second) {}\n");
+        let o = Options {
+            style: "template".into(),
+            template: "public static final class {{Builder}}{{typeParams}} {\n{{#fields}}\n    private {{type}} {{name}};\n{{/fields}}\n\n    public {{Class}}{{typeParams}} {{buildName}}() {\n        {{buildBody}}\n    }\n}\n".into(),
+            ..opts()
+        };
+        let built = inner(&src, &src.classes[0], &o).unwrap();
+        assert!(built.code.contains("public static final class Builder<A, B> {"));
+        assert!(built.code.contains("return new Pair<>(first, second);"));
     }
 }
