@@ -18,8 +18,16 @@ fn main() {
             "--standalone" => standalone = true,
             "--no-setters" => opts.use_setters = false,
             "--no-factory" => opts.generate_factory = false,
+            a if a.starts_with("--style=") => opts.style = a["--style=".len()..].to_owned(),
             a if a.starts_with("--prefix=") => opts.method_prefix = a["--prefix=".len()..].to_owned(),
             a if a.starts_with("--name=") => opts.builder_class_name = a["--name=".len()..].to_owned(),
+            a if a.starts_with("--var=") => opts.build_var_name = a["--var=".len()..].to_owned(),
+            a if a.starts_with("--factory-location=") => opts.factory_location = a["--factory-location=".len()..].to_owned(),
+            a if a.starts_with("--factory-name=") => opts.factory_name = a["--factory-name=".len()..].to_owned(),
+            a if a.starts_with("--template-file=") => {
+                opts.style = "template".into();
+                opts.template = std::fs::read_to_string(&a["--template-file=".len()..]).expect("read template");
+            }
             other => panic!("unknown argument {other}"),
         }
     }

@@ -15,6 +15,7 @@
 
 pub mod generate;
 pub mod java;
+pub mod template;
 
 use generate::Options;
 use openidea_plugin::providers::{CodeAction, Document, Providers};
@@ -26,13 +27,17 @@ pub struct BuilderGenerator;
 
 fn options() -> Options {
     Options {
+        style: host::setting_string("style").unwrap_or_else(|| "custom".into()),
         builder_class_name: host::setting_string("builderClassName").unwrap_or_else(|| "Builder".into()),
         method_prefix: host::setting_string("methodPrefix").unwrap_or_default(),
         generate_factory: host::setting_bool("generateFactoryMethod").unwrap_or(true),
         factory_name: host::setting_string("factoryMethodName").unwrap_or_else(|| "builder".into()),
+        factory_location: host::setting_string("factoryLocation").unwrap_or_else(|| "class".into()),
         build_name: host::setting_string("buildMethodName").unwrap_or_else(|| "build".into()),
+        build_var_name: host::setting_string("buildVarName").unwrap_or_default(),
         private_constructor: host::setting_bool("privateConstructor").unwrap_or(true),
         use_setters: host::setting_bool("useSetters").unwrap_or(true),
+        template: host::setting_string("template").unwrap_or_default(),
     }
 }
 
@@ -244,6 +249,37 @@ mod tests {
         assert!(text.contains("public static final class Bldr {"));
         assert!(text.contains("public Bldr withName(String name)"));
         assert!(!text.contains("public static Bldr builder()"));
+    }
+
+    #[test]
+    fn intellij_style_setting_end_to_end() {
+        let host = host();
+        host.set_setting("style", "\"intellij\"");
+        let text = "class User {\n    private String name;\n    public void setName(String name) { this.name = name; }\n}\n";
+        host.open_editor("/project/src/User.java", "java", text, &[(0, 0, 0, 0)]);
+        BuilderGenerator.run_command("generate", &host.invocation(), None).unwrap();
+        let out = host.editor_text();
+        assert!(out.contains("public static Builder aUser()"));
+        assert!(out.contains("public Builder setName(String name)"));
+        assert!(out.contains("User data = new User();"));
+        assert!(out.contains("data.setName(name);"));
+        assert!(!out.contains("public static Builder builder()"));
+    }
+
+    #[test]
+    fn template_setting_end_to_end() {
+        let host = host();
+        host.set_setting("style", "\"template\"");
+        host.set_setting(
+            "template",
+            "\"public static final class {{Builder}} {\\n{{#fields}}\\n    private {{type}} {{name}};\\n{{/fields}}\\n\\n    public {{Class}} {{buildName}}() {\\n        {{buildBody}}\\n    }\\n}\\n\"",
+        );
+        host.open_editor("/project/src/User.java", "java", USER, &[(3, 0, 3, 0)]);
+        BuilderGenerator.run_command("generate", &host.invocation(), None).unwrap();
+        let out = host.editor_text();
+        assert!(out.contains("public static final class Builder {"));
+        assert!(out.contains("user.name = name;"));
+        assert!(!out.contains("{{"), "no placeholders leak");
     }
 
     #[test]
