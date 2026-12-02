@@ -36,7 +36,7 @@ Final fields without setters need an all-args constructor. A standalone builder 
 
 - 类与 record；泛型类（`Box<T>` → `Builder<T>`）；嵌套类（内部模式）。/ Classes and records; generic classes; nested classes (inner mode).
 - 字段解析忽略注释、字符串、文本块；识别泛型/数组类型、多声明符（`int a, b[]`）、注解、`static` 排除。/ Comment/string/text-block aware field parsing; generics, arrays, multiple declarators, annotations; static fields excluded.
-- 已有同名 Builder 内部类时拒绝重复生成；已有同名工厂方法时跳过工厂。/ Refuses to duplicate an existing builder class; skips the factory when a method with that name exists.
+- 已有同名 Builder 时询问是否重新生成，确认后原位替换（一次可撤销编辑）；Alt+Enter 显示 Regenerate Builder；已有同名工厂方法时跳过工厂。/ An existing builder triggers a regenerate confirmation and is replaced in place (one undoable edit); Alt+Enter shows Regenerate Builder; an existing factory method is not duplicated.
 - 跟随文件缩进（空格或 Tab）。/ Keeps the file's indentation (spaces or tabs).
 
 ### 风格 / Styles
@@ -149,7 +149,7 @@ A signed package is refused by *Install from Disk* (`unknown publisher`): the ID
 
 **A. 未签名包（最简单）/ unsigned package (simplest)**
 
-`saaak.builder-generator-0.2.0-unsigned.oiplugin`（`openidea-plugin pack .` 不带 `--key` 生成）→ Settings › Plugins › **Install from Disk**，接受「未签名」警告即可。
+`saaak.builder-generator-0.2.1-unsigned.oiplugin`（`openidea-plugin pack .` 不带 `--key` 生成）→ Settings › Plugins › **Install from Disk**，接受「未签名」警告即可。
 Install the unsigned package from disk and accept the unsigned warning.
 
 **B. 自托管市场（保留签名验证）/ self-hosted market (keeps signature verification)**

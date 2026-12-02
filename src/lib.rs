@@ -81,8 +81,27 @@ impl BuilderGenerator {
             let (doc, src, ci) = parse_editor(&editor)?;
             let class = &src.classes[ci];
             let inner = generate::inner(&src, class, &opts).map_err(Error::Invalid)?;
-            let at = position(&doc.text, inner.insert_at);
-            let edit = TextEdit { range: Range::new(at, at), text: inner.text };
+            let (range, text) = if let Some(rep) = &inner.replace {
+                let ok = host::confirm(
+                    if zh() { "重新生成 Builder？" } else { "Regenerate builder?" },
+                    &if zh() {
+                        format!("类 '{}' 中已存在 {}。用新生成的代码替换它吗？", class.name, opts.builder_class_name)
+                    } else {
+                        format!(
+                            "class '{}' already contains a {}. Replace it with a newly generated one?",
+                            class.name, opts.builder_class_name
+                        )
+                    },
+                )?;
+                if !ok {
+                    return Err(Error::Cancelled);
+                }
+                (Range::new(position(&doc.text, rep.start), position(&doc.text, rep.end)), rep.text.clone())
+            } else {
+                let at = position(&doc.text, inner.insert_at);
+                (Range::new(at, at), inner.text)
+            };
+            let edit = TextEdit { range, text };
             match editor.apply_edits(doc.version, &[edit]) {
                 Err(Error::Stale) => continue,
                 other => {
@@ -171,12 +190,21 @@ impl Providers for BuilderGenerator {
         let Some(class) = src.class_at(cursor) else { return Vec::new() };
         let opts = options();
         let Ok(inner) = generate::inner(&src, class, &opts) else { return Vec::new() };
-        let at = position(&doc.text, inner.insert_at);
+        let (range, text, verb) = if let Some(rep) = &inner.replace {
+            (
+                Range::new(position(&doc.text, rep.start), position(&doc.text, rep.end)),
+                rep.text.clone(),
+                "Regenerate",
+            )
+        } else {
+            let at = position(&doc.text, inner.insert_at);
+            (Range::new(at, at), inner.text, "Generate")
+        };
         vec![CodeAction {
-            title: format!("Generate Builder for '{}'", class.name),
+            title: format!("{verb} Builder for '{}'", class.name),
             kind: Some("refactor".into()),
             preferred: false,
-            edits: vec![(doc.path.clone(), vec![TextEdit { range: Range::new(at, at), text: inner.text }])],
+            edits: vec![(doc.path.clone(), vec![TextEdit { range, text }])],
             data: None,
         }]
     }
@@ -225,16 +253,25 @@ mod tests {
     }
 
     #[test]
-    fn generate_twice_reports_the_existing_builder() {
+    fn generate_twice_asks_and_replaces() {
         let host = host();
         host.open_editor("/project/src/User.java", "java", USER, &[(3, 0, 3, 0)]);
         let mut p = BuilderGenerator;
         p.run_command("generate", &host.invocation(), None).unwrap();
         let once = host.editor_text();
         host.open_editor("/project/src/User.java", "java", &once, &[(3, 0, 3, 0)]);
+        // Decline: nothing changes.
+        host.answer_next_prompt(None);
         let err = p.run_command("generate", &host.invocation(), None).unwrap_err();
-        assert!(matches!(err, Error::Invalid(_)), "{err:?}");
+        assert!(matches!(err, Error::Cancelled), "{err:?}");
         assert_eq!(host.editor_text(), once);
+        // Accept: the old builder is replaced, exactly one remains.
+        host.answer_next_prompt(Some(&["ok"]));
+        p.run_command("generate", &host.invocation(), None).unwrap();
+        let twice = host.editor_text();
+        assert_eq!(twice.matches("public static final class Builder").count(), 1);
+        assert_eq!(twice.matches("public static Builder builder()").count(), 1);
+        assert!(twice.contains("public Builder name(String name)"));
     }
 
     #[test]
@@ -354,14 +391,29 @@ mod tests {
         let (path, edits) = &actions[0].edits[0];
         assert_eq!(path, "/project/src/User.java");
         assert!(edits[0].text.contains("public static final class Builder"));
-        // Not for other languages, and not once a builder exists.
+        // Not for other languages; with a builder there, offer regeneration.
         let mut other = doc.clone();
         other.language = "rust".into();
         other.path = "/project/src/a.rs".into();
         assert!(BuilderGenerator.code_actions(&other, Range::default()).is_empty());
         let with_builder = USER.replace("}\n", "    static class Builder {}\n}\n");
         let doc2 = Document { text: with_builder, ..doc };
-        assert!(BuilderGenerator.code_actions(&doc2, Range::default()).is_empty());
+        let actions = BuilderGenerator.code_actions(&doc2, Range::default());
+        assert_eq!(actions.len(), 1);
+        assert_eq!(actions[0].title, "Regenerate Builder for 'User'");
+        let (path, edits) = &actions[0].edits[0];
+        assert_eq!(path, "/project/src/User.java");
+        assert!(!edits[0].range.is_empty(), "a replacement range, not an insertion");
+    }
+
+    #[test]
+    fn copy_works_even_with_an_existing_builder() {
+        let host = host();
+        let text = USER.replace("}\n", "    static class Builder {}\n}\n");
+        host.open_editor("/project/src/User.java", "java", &text, &[(3, 0, 3, 0)]);
+        BuilderGenerator.run_command("copy-builder", &host.invocation(), None).unwrap();
+        assert_eq!(host.editor_text(), text, "nothing inserted");
+        assert!(host.clipboard().unwrap().contains("public static final class Builder"));
     }
 
     #[test]

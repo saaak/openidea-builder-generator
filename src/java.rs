@@ -165,6 +165,21 @@ impl Source {
             .or_else(|| self.classes.first())
     }
 
+    /// A class named `name` declared directly inside `parent` (not deeper).
+    pub fn inner_class(&self, parent: &ClassInfo, name: &str) -> Option<&ClassInfo> {
+        self.classes.iter().find(|c| {
+            c.name == name
+                && parent.body.0 < c.body.0
+                && c.body.1 < parent.body.1
+                && !self.classes.iter().any(|o| {
+                    o.body.0 < c.body.0
+                        && c.body.1 < o.body.1
+                        && parent.body.0 < o.body.0
+                        && o.body.1 < parent.body.1
+                })
+        })
+    }
+
     // -- scanning ----------------------------------------------------------
 
     fn scan_declarations(&mut self) {
