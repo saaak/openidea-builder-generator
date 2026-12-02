@@ -86,7 +86,17 @@ After changes run `openidea-plugin build`, then **Reload from disk** in Settings
 
 ## 发布 / Publishing
 
-1. 把 `plugin.toml` 的 id 前缀改成你的 publisher（如 `alice.builder-generator`），并同步改 `Cargo.toml` 无需变化。/ Change the id prefix in `plugin.toml` to your publisher.
+本地已生成签名包与自托管索引（密钥 `saaak.key` 不入库）：
+A signed package and a self-hosted index are generated locally (the secret `saaak.key` stays out of git):
+
+```sh
+openidea-plugin pack . --key saaak.key --publisher saaak   # → saaak.builder-generator-0.1.0.oiplugin
+openidea-plugin index . --publisher saaak --name saaak --key saaak.key --out marketplace-index.json
+```
+
+上架官方市场 / to list on the official marketplace:
+
+1. 把 `plugin.toml` 的 id 前缀改成你的 publisher（如 `alice.builder-generator`）。/ Change the id prefix in `plugin.toml` to your publisher.
 2. `openidea-plugin keygen alice.key`，`openidea-plugin pack . --key alice.key --publisher alice`。
 3. 把 `.oiplugin` 附到你仓库的 release，向 [l0ng-ai/openidea-plugins](https://github.com/l0ng-ai/openidea-plugins) 提 PR：`publishers/<id>.toml` + `plugins/<id>.builder-generator.toml`（含 SHA-256，`suggest = ["pom.xml", "build.gradle", "build.gradle.kts"]`）。
 
