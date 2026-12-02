@@ -62,6 +62,25 @@ Builder class name, method prefix (none / `with` / `set`), factory generation an
 
 不联网、不运行外部进程。/ No network, no processes.
 
+## 安装 / Install
+
+签名包直接「Install from Disk」会被拒（`unknown publisher "saaak"`）：IDE 只信任市场索引里注册过的 publisher。两种办法：
+
+A signed package is refused by *Install from Disk* (`unknown publisher`): the IDE only trusts publishers registered in its marketplace index. Two ways:
+
+**A. 未签名包（最简单）/ unsigned package (simplest)**
+
+`saaak.builder-generator-0.1.0-unsigned.oiplugin`（`openidea-plugin pack .` 不带 `--key` 生成）→ Settings › Plugins › **Install from Disk**，接受「未签名」警告即可。
+Install the unsigned package from disk and accept the unsigned warning.
+
+**B. 自托管市场（保留签名验证）/ self-hosted market (keeps signature verification)**
+
+`market/` 里有 `index.json`（已注册 `saaak` publisher，并合并了官方索引，官方/社区插件照常可见）和签名包。
+Settings › Plugins › 齿轮菜单 › **Plugin Repository…** → 填 `market/` 文件夹的绝对路径 → **Marketplace** 标签页里安装 Builder Generator。
+Point the IDE's *Plugin Repository…* at the `market/` folder, then install from the Marketplace tab.
+
+开发时也可以 `openidea-plugin link` 免安装加载。/ For development, `openidea-plugin link` loads the folder without installing.
+
 ## 构建 / Build
 
 需要 Rust（rustup）与 `wasm32-wasip2` 目标。/ Requires Rust via rustup and the `wasm32-wasip2` target.
