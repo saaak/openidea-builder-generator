@@ -94,6 +94,17 @@ pub struct Inner {
     pub text: String,
     /// Just the generated members (for the clipboard).
     pub code: String,
+    /// An existing builder of the same name: replace this byte range instead
+    /// of inserting (the caller asks the user first).
+    pub replace: Option<Replace>,
+}
+
+/// The byte range of an existing builder declaration and its replacement.
+#[derive(Debug)]
+pub struct Replace {
+    pub start: usize,
+    pub end: usize,
+    pub text: String,
 }
 
 /// The standalone builder: a new file next to the class.
@@ -284,12 +295,7 @@ pub fn inner(src: &Source, class: &ClassInfo, opts: &Options) -> Result<Inner, S
     if fields.is_empty() {
         return Err(format!("class '{}' has no instance fields to build.", class.name));
     }
-    if class.inner_classes.iter().any(|n| n == &opts.builder_class_name) {
-        return Err(format!(
-            "class '{}' already contains a class named '{}'; remove it or change the builder class name in settings.",
-            class.name, opts.builder_class_name
-        ));
-    }
+    let existing = src.inner_class(class, &opts.builder_class_name);
     let opts = &opts.resolved(&class.name);
     let factory_name = expand_pattern(&opts.factory_name, &class.name);
     let factory_on_class =
@@ -369,7 +375,19 @@ pub fn inner(src: &Source, class: &ClassInfo, opts: &Options) -> Result<Inner, S
     } else {
         (closing, format!("\n{code}{class_indent}"))
     };
-    Ok(Inner { insert_at, text, code })
+    // With a builder of the same name already there, offer its exact range
+    // for replacement: from the first non-whitespace char of its declaration
+    // line through its closing brace. The surrounding indent and newline stay.
+    let replace = existing.map(|old| {
+        let decl = src.byte_of(old.decl_start);
+        let line = src.text[..decl].rfind('\n').map_or(0, |i| i + 1);
+        let start = src.text[line..decl].find(|c: char| !c.is_whitespace()).map_or(decl, |i| line + i);
+        let end = src.byte_of(old.body.1) + 1;
+        let t = code.strip_prefix(i1.as_str()).unwrap_or(&code);
+        let t = t.strip_suffix('\n').unwrap_or(t);
+        Replace { start, end, text: t.to_owned() }
+    });
+    Ok(Inner { insert_at, text, code, replace })
 }
 
 /// The static factory method, relative indentation (first line at column 0).
@@ -651,16 +669,24 @@ mod tests {
     }
 
     #[test]
-    fn existing_builder_or_factory() {
+    fn existing_builder_offers_replacement() {
         let text = "class User {\n    private String name;\n    public static Builder builder() { return null; }\n    static class Builder {}\n}\n";
         let src = Source::parse(text);
-        let err = inner(&src, &src.classes[0], &opts()).unwrap_err();
-        assert!(err.contains("already contains"), "{err}");
-        // Only the factory exists: it is not duplicated.
+        let built = inner(&src, &src.classes[0], &opts()).unwrap();
+        let rep = built.replace.expect("a replacement is offered");
+        assert_eq!(&text[rep.start..rep.end], "static class Builder {}");
+        let mut result = text.to_owned();
+        result.replace_range(rep.start..rep.end, &rep.text);
+        assert_eq!(result.matches("class Builder").count(), 1);
+        assert!(result.contains("public Builder name(String name)"));
+        // The existing factory method is not duplicated.
+        assert_eq!(result.matches("public static Builder builder()").count(), 1);
+        // Only the factory exists: no replacement, and it is not duplicated.
         let text2 = "class User {\n    private String name;\n    public static Object builder() { return null; }\n}\n";
         let src2 = Source::parse(text2);
-        let inner2 = inner(&src2, &src2.classes[0], &opts()).unwrap();
-        assert!(!inner2.code.contains("public static Builder builder()"));
+        let built2 = inner(&src2, &src2.classes[0], &opts()).unwrap();
+        assert!(built2.replace.is_none());
+        assert!(!built2.code.contains("public static Builder builder()"));
     }
 
     #[test]
