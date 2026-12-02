@@ -1,10 +1,10 @@
 id = "saaak.builder-generator"
 name = "Builder Generator"
-version = "0.1.0"
+version = "0.1.1"
 description = "Generate the Builder pattern for Java classes and records: an inner static Builder with fluent methods and a build() that uses your constructors or setters, a standalone builder class in a new file, or the code on the clipboard. Also offered as an Alt+Enter code action. No language server needed."
 authors = ["saaak"]
 license = "Apache-2.0"
-change-notes = "0.1.0 — first release: inner builder, standalone builder file, clipboard copy, code action; classes and records; generics, setters and all-args constructors; configurable names and prefixes."
+change-notes = "0.1.1 — fix: editor context-menu entries were greyed out (the editorFocus when-clause turns false while the menu holds focus); commands now gate on editorLangId only.\n0.1.0 — first release: inner builder, standalone builder file, clipboard copy, code action; classes and records; generics, setters and all-args constructors; configurable names and prefixes."
 categories = ["tools"]
 engines.openidea = "^1.3"
 wasm = "dist/plugin.wasm"
@@ -22,19 +22,19 @@ languages = ["java"]
 id = "generate"
 title = "Builder Generator: Generate Inner Builder"
 category = "Builder Generator"
-when = "editorFocus && editorLangId == java"
+when = "editorLangId == java"
 
 [[contributes.commands]]
 id = "generate-standalone"
 title = "Builder Generator: Generate Standalone Builder File"
 category = "Builder Generator"
-when = "editorFocus && editorLangId == java"
+when = "editorLangId == java"
 
 [[contributes.commands]]
 id = "copy-builder"
 title = "Builder Generator: Copy Builder Code"
 category = "Builder Generator"
-when = "editorFocus && editorLangId == java"
+when = "editorLangId == java"
 
 [[contributes.keymaps]]
 command = "generate"
